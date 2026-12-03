@@ -1,0 +1,1 @@
+let e=require("electron");e.contextBridge.exposeInMainWorld(`electronAPI`,{getAppVersion:()=>e.ipcRenderer.invoke(`app:get-version`),selectMedia:()=>e.ipcRenderer.invoke(`dialog:open-media`)});
