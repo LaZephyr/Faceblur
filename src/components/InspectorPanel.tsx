@@ -1,14 +1,46 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
-import { ChevronDown, Info, SlidersHorizontal } from 'lucide-react'
+import {
+  ChevronDown,
+  Info,
+  LoaderCircle,
+  ScanFace,
+  SlidersHorizontal,
+} from 'lucide-react'
 
 const blurTypes = ['Gaussian Blur', 'Pixelation', 'Solid Mask']
 
-export function InspectorPanel() {
-  const [autoDetect, setAutoDetect] = useState(true)
-  const [showBoxes, setShowBoxes] = useState(true)
+interface DetectionControls {
+  status: 'idle' | 'loading' | 'complete' | 'error'
+  count: number
+  error?: string
+  canDetect: boolean
+  showBoxes: boolean
+  confidenceThreshold: number
+  onDetect: () => void
+  onShowBoxesChange: (show: boolean) => void
+  onConfidenceThresholdChange: (threshold: number) => void
+}
+
+export function InspectorPanel({
+  detection,
+}: {
+  detection?: DetectionControls
+}) {
+  const [localShowBoxes, setLocalShowBoxes] = useState(true)
   const [blurType, setBlurType] = useState(blurTypes[0])
   const [intensity, setIntensity] = useState(55)
   const [padding, setPadding] = useState(12)
+  const showBoxes = detection?.showBoxes ?? localShowBoxes
+  const detectionStatus =
+    detection?.status === 'loading'
+      ? 'Detecting faces...'
+      : detection?.status === 'error'
+        ? 'Detection failed'
+        : detection?.status === 'complete'
+          ? detection.count === 0
+            ? 'No faces found'
+            : `${detection.count} ${detection.count === 1 ? 'face' : 'faces'} detected`
+          : 'Not started'
 
   return (
     <aside className="inspector-panel">
@@ -28,26 +60,62 @@ export function InspectorPanel() {
       </div>
 
       <InspectorSection title="Face Detection" step="01">
-        <ToggleRow
-          label="Auto Detect"
-          checked={autoDetect}
-          onChange={setAutoDetect}
-        />
+        <button
+          className="button button-secondary detection-run-button"
+          type="button"
+          onClick={detection?.onDetect}
+          disabled={!detection || !detection.canDetect || detection.status === 'loading'}
+        >
+          {detection?.status === 'loading' ? (
+            <LoaderCircle className="detection-spinner" size={15} />
+          ) : (
+            <ScanFace size={15} />
+          )}
+          {detection?.status === 'loading' ? 'Detecting...' : 'Auto Detect'}
+        </button>
         <ToggleRow
           label="Show Detection Boxes"
           checked={showBoxes}
-          onChange={setShowBoxes}
+          onChange={(checked) => {
+            if (detection) detection.onShowBoxesChange(checked)
+            else setLocalShowBoxes(checked)
+          }}
         />
+        {detection && (
+          <SliderRow
+            label="Confidence Threshold"
+            value={Math.round(detection.confidenceThreshold * 100)}
+            min={10}
+            max={90}
+            step={5}
+            onChange={(value) =>
+              detection.onConfidenceThresholdChange(value / 100)
+            }
+            unit="%"
+          />
+        )}
         <div className="detection-status">
           <div className="status-heading">
             <span>Detection Status</span>
             <Info size={13} />
           </div>
           <div className="status-value">
-            <span className="status-dot status-dot-muted" />
-            Not started
+            <span
+              className={`status-dot${detection?.status === 'complete' ? '' : ' status-dot-muted'}`}
+            />
+            {detectionStatus}
           </div>
-          <p>Face detection is not implemented yet.</p>
+          {detection?.error ? (
+            <p className="detection-error" role="alert">{detection.error}</p>
+          ) : detection?.status === 'complete' && detection.count === 0 ? (
+            <p>No faces were found in this image.</p>
+          ) : detection?.status === 'complete' ? (
+            <p>Confidence scores are shown on the detection boxes.</p>
+          ) : detection?.status === 'idle' && !detection.canDetect ? (
+            <p>Import an image to run local face detection.</p>
+          ) : (
+            <p>Detection runs locally on this device.</p>
+          )}
         </div>
       </InspectorSection>
 
@@ -165,6 +233,7 @@ function SliderRow({
   min,
   max,
   unit,
+  step = 1,
   onChange,
 }: {
   label: string
@@ -172,6 +241,7 @@ function SliderRow({
   min: number
   max: number
   unit: string
+  step?: number
   onChange: (value: number) => void
 }) {
   return (
@@ -184,6 +254,7 @@ function SliderRow({
         type="range"
         min={min}
         max={max}
+        step={step}
         value={value}
         style={
           {

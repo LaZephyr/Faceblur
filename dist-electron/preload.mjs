@@ -1,1 +1,6 @@
-let e=require("electron");e.contextBridge.exposeInMainWorld(`electronAPI`,{getAppVersion:()=>e.ipcRenderer.invoke(`app:get-version`),selectMedia:()=>e.ipcRenderer.invoke(`dialog:open-media`)});
+let electron = require("electron");
+// electron/preload.ts
+electron.contextBridge.exposeInMainWorld("electronAPI", {
+	getAppVersion: () => electron.ipcRenderer.invoke("app:get-version"),
+	selectMedia: () => electron.ipcRenderer.invoke("dialog:open-media")
+});

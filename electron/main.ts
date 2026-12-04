@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { NativeMediaSelection } from '../src/types.js'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(currentDirectory, 'preload.mjs')
@@ -82,37 +83,64 @@ app.whenReady()
       return app.getVersion()
     })
 
-    ipcMain.handle('dialog:open-media', async (event) => {
-      const window = getTrustedWindow(event)
-      const result = await dialog.showOpenDialog(window, {
-        properties: ['openFile'],
-        filters: [
-          {
-            name: 'Media',
-            extensions: ['jpg', 'jpeg', 'png', 'mp4', 'mov', 'webm'],
+    ipcMain.handle(
+      'dialog:open-media',
+      async (event): Promise<NativeMediaSelection> => {
+        const window = getTrustedWindow(event)
+        const result = await dialog.showOpenDialog(window, {
+          properties: ['openFile'],
+          filters: [
+            {
+              name: 'Media',
+              extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'mov', 'webm'],
+            },
+          ],
+        })
+
+        const filePath = result.filePaths[0]
+        if (result.canceled || !filePath) return { status: 'cancelled' }
+
+        const extension = extname(filePath).toLowerCase()
+        const imageMimeTypes: Record<string, string> = {
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.png': 'image/png',
+          '.webp': 'image/webp',
+        }
+        const mimeType = imageMimeTypes[extension]
+        const name = basename(filePath)
+        if (!mimeType) {
+          if (['.mp4', '.mov', '.webm'].includes(extension)) {
+            return { status: 'selected', media: { name, kind: 'video' } }
+          }
+          return {
+            status: 'error',
+            message: 'The selected file type is not supported.',
+          }
+        }
+
+        const imageBuffer = await readFile(filePath)
+        const image = nativeImage.createFromBuffer(imageBuffer)
+        const { width, height } = image.getSize()
+        if (image.isEmpty() || width === 0 || height === 0) {
+          return {
+            status: 'error',
+            message: 'The selected file is not a valid supported image.',
+          }
+        }
+
+        return {
+          status: 'selected',
+          media: {
+            name,
+            kind: 'image',
+            previewDataUrl: `data:${mimeType};base64,${imageBuffer.toString('base64')}`,
+            width,
+            height,
           },
-        ],
-      })
-
-      const filePath = result.filePaths[0]
-      if (result.canceled || !filePath) return null
-
-      const extension = extname(filePath).toLowerCase()
-      const imageMimeTypes: Record<string, string> = {
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.png': 'image/png',
-      }
-      const mimeType = imageMimeTypes[extension]
-      const previewDataUrl = mimeType
-        ? `data:${mimeType};base64,${(await readFile(filePath)).toString('base64')}`
-        : undefined
-
-      return {
-        name: filePath.split(/[\\/]/).pop() ?? filePath,
-        previewDataUrl,
-      }
-    })
+        }
+      },
+    )
 
     createWindow()
 

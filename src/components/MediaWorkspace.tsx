@@ -1,6 +1,14 @@
 import { useState, type DragEvent } from 'react'
-import { FileVideo2, ImagePlus, Import, Upload } from 'lucide-react'
-import type { MediaAsset } from '../types'
+import {
+  FileVideo2,
+  ImagePlus,
+  Import,
+  Maximize2,
+  Minus,
+  Plus,
+  Upload,
+} from 'lucide-react'
+import type { FaceDetectionResult, MediaAsset } from '../types'
 
 interface MediaWorkspaceProps {
   mode: 'image' | 'video'
@@ -8,6 +16,8 @@ interface MediaWorkspaceProps {
   error: string
   onImport: () => void
   onDropFile: (file: File) => void
+  detections?: FaceDetectionResult[]
+  showDetectionBoxes?: boolean
 }
 
 export function MediaWorkspace({
@@ -16,8 +26,19 @@ export function MediaWorkspace({
   error,
   onImport,
   onDropFile,
+  detections = [],
+  showDetectionBoxes = false,
 }: MediaWorkspaceProps) {
   const [isDragging, setIsDragging] = useState(false)
+  const [zoomState, setZoomState] = useState({
+    media,
+    value: 1,
+  })
+  const zoom = zoomState.media === media ? zoomState.value : 1
+
+  function updateZoom(value: number) {
+    setZoomState({ media, value })
+  }
 
   function handleDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault()
@@ -46,14 +67,72 @@ export function MediaWorkspace({
           <span className="canvas-mode-dot" />
           {mode === 'image' ? 'IMAGE CANVAS' : 'VIDEO CANVAS'}
         </div>
-        <span className="canvas-hint">Preview</span>
+        {mode === 'image' && media?.kind === 'image' ? (
+          <div className="zoom-controls" aria-label="Image zoom controls">
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={zoom <= 0.25}
+              onClick={() => updateZoom(Math.max(0.25, zoom - 0.25))}
+            >
+              <Minus size={14} />
+            </button>
+            <span className="zoom-level">{Math.round(zoom * 100)}%</span>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={zoom >= 4}
+              onClick={() => updateZoom(Math.min(4, zoom + 0.25))}
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Fit to screen"
+              title="Fit to screen"
+              onClick={() => updateZoom(1)}
+            >
+              <Maximize2 size={14} />
+            </button>
+          </div>
+        ) : (
+          <span className="canvas-hint">Preview</span>
+        )}
       </div>
 
       <div className="canvas-area">
         {media ? (
           <div className={`media-preview ${media.kind === 'video' ? 'video-preview' : ''}`}>
             {media.kind === 'image' ? (
-              <img src={media.source} alt={`Preview of ${media.name}`} />
+              <div
+                className="image-preview-stage"
+                style={{ transform: `scale(${zoom})` }}
+              >
+                <img src={media.source} alt={`Preview of ${media.name}`} />
+                {showDetectionBoxes && detections.length > 0 && (
+                  <div className="face-detection-overlay" aria-label="Detected faces">
+                    {detections.map((face) => (
+                      <div
+                        key={face.id}
+                        className="face-detection-box"
+                        style={{
+                          left: `${face.x * 100}%`,
+                          top: `${face.y * 100}%`,
+                          width: `${face.width * 100}%`,
+                          height: `${face.height * 100}%`,
+                        }}
+                      >
+                        <span>{Math.round(face.confidence * 100)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="video-placeholder">
                 <div className="video-placeholder-icon">
@@ -91,7 +170,10 @@ export function MediaWorkspace({
             <div className="supported-formats">
               <span>SUPPORTED FORMATS</span>
               <div>
-                {['JPG', 'JPEG', 'PNG', 'MP4', 'MOV', 'WEBM'].map((format) => (
+                {(mode === 'image'
+                  ? ['JPG', 'JPEG', 'PNG', 'WEBP']
+                  : ['MP4', 'MOV', 'WEBM']
+                ).map((format) => (
                   <span className="format-chip" key={format}>
                     {format}
                   </span>
@@ -107,7 +189,9 @@ export function MediaWorkspace({
           <>
             <span className="media-name">{media.name}</span>
             <span className="media-kind">
-              {media.kind === 'image' ? 'IMAGE' : 'VIDEO'} · ORIGINAL
+              {media.kind === 'image'
+                ? `IMAGE · ${media.width} × ${media.height}`
+                : 'VIDEO · ORIGINAL'}
             </span>
           </>
         ) : (

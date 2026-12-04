@@ -14,6 +14,16 @@ The preload exposes a limited `window.electronAPI` bridge. For example,
 `window.electronAPI.getAppVersion()` uses a validated IPC handler; the renderer
 does not receive direct access to Node.js or Electron APIs.
 
+Image import uses Electron's native file picker and supports JPG, JPEG, PNG, and
+WebP. Images are decoded and previewed locally; the original file is not changed
+or uploaded. Use the canvas controls to zoom or fit the preview to the workspace.
+
+Face detection runs locally with the bundled MediaPipe Tasks Vision full-range
+model (`public/models/face_detector_full_range.tflite`). Its confidence threshold
+starts at 50% and can be adjusted in the Inspector. The development and build
+commands copy the installed package's WASM runtime into `public/mediapipe/wasm`,
+which Vite includes with the renderer assets.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)

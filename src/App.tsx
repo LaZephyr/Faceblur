@@ -5,22 +5,8 @@ import { Dashboard } from './pages/Dashboard'
 import { ImageEditor } from './pages/ImageEditor'
 import { VideoEditor } from './pages/VideoEditor'
 import type { MediaAsset } from './types'
+import { importLocalFile } from './services/mediaImport'
 import './App.css'
-
-const mediaExtensions = new Set([
-  'jpg',
-  'jpeg',
-  'png',
-  'mp4',
-  'mov',
-  'webm',
-])
-
-function getMediaKind(filename: string): MediaAsset['kind'] | null {
-  const extension = filename.split('.').pop()?.toLowerCase()
-  if (!extension || !mediaExtensions.has(extension)) return null
-  return ['mp4', 'mov', 'webm'].includes(extension) ? 'video' : 'image'
-}
 
 function App() {
   const [activePage, setActivePage] = useState<NavigationPage>('image-editor')
@@ -36,19 +22,23 @@ function App() {
     [],
   )
 
-  function setImportedFile(file: File) {
-    const kind = getMediaKind(file.name)
-    if (!kind) {
-      setImportError('Choose a JPG, JPEG, PNG, MP4, MOV, or WebM file.')
+  async function setImportedFile(file: File) {
+    let imported: MediaAsset
+    try {
+      imported = await importLocalFile(file)
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : 'Could not open the selected file.',
+      )
       return
     }
-
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
-    const source = URL.createObjectURL(file)
-    objectUrlRef.current = source
-    setMedia({ name: file.name, kind, source })
+    objectUrlRef.current = imported.source.startsWith('blob:')
+      ? imported.source
+      : null
+    setMedia(imported)
     setImportError('')
-    setActivePage(kind === 'image' ? 'image-editor' : 'video-editor')
+    setActivePage(imported.kind === 'image' ? 'image-editor' : 'video-editor')
   }
 
   async function importMedia() {
@@ -61,20 +51,27 @@ function App() {
 
     try {
       const selectedMedia = await window.electronAPI.selectMedia()
-      if (!selectedMedia) return
-
-      const kind = getMediaKind(selectedMedia.name)
-      if (!kind) {
-        setImportError('The selected file type is not supported.')
+      if (selectedMedia.status === 'cancelled') return
+      if (selectedMedia.status === 'error') {
+        setImportError(selectedMedia.message)
         return
       }
 
-      setMedia({
-        name: selectedMedia.name,
-        kind,
-        source: selectedMedia.previewDataUrl ?? '',
-      })
-      setActivePage(kind === 'image' ? 'image-editor' : 'video-editor')
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+      objectUrlRef.current = null
+      const { media: selected } = selectedMedia
+      const imported: MediaAsset =
+        selected.kind === 'image'
+          ? {
+              name: selected.name,
+              kind: selected.kind,
+              source: selected.previewDataUrl,
+              width: selected.width,
+              height: selected.height,
+            }
+          : { ...selected, source: '' }
+      setMedia(imported)
+      setActivePage(imported.kind === 'image' ? 'image-editor' : 'video-editor')
     } catch (error) {
       console.error('Unable to import media:', error)
       setImportError('Could not open the media picker. Please try again.')
@@ -106,7 +103,7 @@ function App() {
           ref={fileInputRef}
           className="visually-hidden"
           type="file"
-          accept=".jpg,.jpeg,.png,.mp4,.mov,.webm"
+          accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"
           aria-hidden="true"
           tabIndex={-1}
           onChange={(event) => {

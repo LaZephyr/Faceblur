@@ -474,6 +474,24 @@
   font-size: 10px;
 }
 
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.zoom-controls .icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.zoom-level {
+  min-width: 38px;
+  color: #a7a8b3;
+  font-size: 9px;
+  text-align: center;
+}
+
 .canvas-area {
   position: relative;
   display: flex;
@@ -612,21 +630,57 @@
 
 .media-preview {
   display: flex;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   padding: 24px;
 }
 
 .media-preview img {
   display: block;
   max-width: 100%;
-  max-height: min(66vh, 640px);
+  max-height: 100%;
   object-fit: contain;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 2px;
   box-shadow: 0 18px 56px rgba(0, 0, 0, 0.38);
+}
+
+.image-preview-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: 100%;
+  transform-origin: center;
+  transition: transform 120ms ease;
+}
+
+.face-detection-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.face-detection-box {
+  position: absolute;
+  border: 2px solid #b69aff;
+  box-shadow: 0 0 0 1px rgba(15, 15, 20, 0.5);
+}
+
+.face-detection-box > span {
+  position: absolute;
+  top: -19px;
+  left: -2px;
+  padding: 1px 4px;
+  border-radius: 3px 3px 0 0;
+  color: #17141e;
+  background: #b69aff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .video-preview {
@@ -835,6 +889,25 @@
   color: #72747f;
   font-size: 9px;
   line-height: 1.45;
+}
+
+.detection-status .detection-error {
+  color: #e8a4a9;
+}
+
+.detection-run-button {
+  width: 100%;
+  min-height: 32px;
+}
+
+.detection-spinner {
+  animation: detection-spin 900ms linear infinite;
+}
+
+@keyframes detection-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .field-label {

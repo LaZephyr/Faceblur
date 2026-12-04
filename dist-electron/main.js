@@ -1,39 +1,54 @@
-import { BrowserWindow as e, app as t, dialog as n, ipcMain as r } from "electron";
-import { readFile as i } from "node:fs/promises";
-import { dirname as a, extname as o, join as s, resolve as c } from "node:path";
-import { fileURLToPath as l } from "node:url";
+import { BrowserWindow, app, dialog, ipcMain, nativeImage } from "electron";
+import { readFile } from "node:fs/promises";
+import { basename, dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 // electron/main.ts
-var u = a(l(import.meta.url)), d = s(u, "preload.mjs"), f = c(u, "../dist/index.html"), p = process.env.VITE_DEV_SERVER_URL;
-function m(e) {
-	if (!URL.canParse(e)) return !1;
-	let t = new URL(e);
-	return p ? t.origin === new URL(p).origin : t.protocol === "file:" && l(t) === f;
+var currentDirectory = dirname(fileURLToPath(import.meta.url));
+var preloadPath = join(currentDirectory, "preload.mjs");
+var rendererPath = resolve(currentDirectory, "../dist/index.html");
+var devServerUrl = process.env.VITE_DEV_SERVER_URL;
+function isTrustedRendererUrl(candidate) {
+	if (!URL.canParse(candidate)) return false;
+	const candidateUrl = new URL(candidate);
+	if (devServerUrl) return candidateUrl.origin === new URL(devServerUrl).origin;
+	return candidateUrl.protocol === "file:" && fileURLToPath(candidateUrl) === rendererPath;
 }
-function h(t) {
-	let { senderFrame: n } = t, r = e.fromWebContents(t.sender);
-	if (!r || !n || n !== t.sender.mainFrame || !m(n.url)) throw Error("Rejected IPC request from an untrusted renderer.");
-	return r;
+function getTrustedWindow(event) {
+	const { senderFrame } = event;
+	const window = BrowserWindow.fromWebContents(event.sender);
+	if (!window || !senderFrame || senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(senderFrame.url)) throw new Error("Rejected IPC request from an untrusted renderer.");
+	return window;
 }
-function g() {
-	let n = new e({
+function createWindow() {
+	const mainWindow = new BrowserWindow({
 		width: 1440,
 		height: 900,
 		webPreferences: {
-			preload: d,
-			contextIsolation: !0,
-			nodeIntegration: !1,
-			sandbox: !0
+			preload: preloadPath,
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true
 		}
 	});
-	return n.webContents.setWindowOpenHandler(() => ({ action: "deny" })), n.webContents.on("will-navigate", (e, t) => {
-		m(t) || e.preventDefault();
-	}), (p ? n.loadURL(p) : n.loadFile(f)).catch((e) => {
-		console.error("Failed to load the renderer:", e), n.destroy(), t.quit();
-	}), n;
+	mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
+		if (!isTrustedRendererUrl(navigationUrl)) event.preventDefault();
+	});
+	(devServerUrl ? mainWindow.loadURL(devServerUrl) : mainWindow.loadFile(rendererPath)).catch((error) => {
+		console.error("Failed to load the renderer:", error);
+		mainWindow.destroy();
+		app.quit();
+	});
+	return mainWindow;
 }
-t.whenReady().then(() => {
-	r.handle("app:get-version", (e) => (h(e), t.getVersion())), r.handle("dialog:open-media", async (e) => {
-		let t = h(e), r = await n.showOpenDialog(t, {
+app.whenReady().then(() => {
+	ipcMain.handle("app:get-version", (event) => {
+		getTrustedWindow(event);
+		return app.getVersion();
+	});
+	ipcMain.handle("dialog:open-media", async (event) => {
+		const window = getTrustedWindow(event);
+		const result = await dialog.showOpenDialog(window, {
 			properties: ["openFile"],
 			filters: [{
 				name: "Media",
@@ -41,28 +56,67 @@ t.whenReady().then(() => {
 					"jpg",
 					"jpeg",
 					"png",
+					"webp",
 					"mp4",
 					"mov",
 					"webm"
 				]
 			}]
-		}), a = r.filePaths[0];
-		if (r.canceled || !a) return null;
-		let s = {
+		});
+		const filePath = result.filePaths[0];
+		if (result.canceled || !filePath) return { status: "cancelled" };
+		const extension = extname(filePath).toLowerCase();
+		const mimeType = {
 			".jpg": "image/jpeg",
 			".jpeg": "image/jpeg",
-			".png": "image/png"
-		}[o(a).toLowerCase()], c = s ? `data:${s};base64,${(await i(a)).toString("base64")}` : void 0;
-		return {
-			name: a.split(/[\\/]/).pop() ?? a,
-			previewDataUrl: c
+			".png": "image/png",
+			".webp": "image/webp"
+		}[extension];
+		const name = basename(filePath);
+		if (!mimeType) {
+			if ([
+				".mp4",
+				".mov",
+				".webm"
+			].includes(extension)) return {
+				status: "selected",
+				media: {
+					name,
+					kind: "video"
+				}
+			};
+			return {
+				status: "error",
+				message: "The selected file type is not supported."
+			};
+		}
+		const imageBuffer = await readFile(filePath);
+		const image = nativeImage.createFromBuffer(imageBuffer);
+		const { width, height } = image.getSize();
+		if (image.isEmpty() || width === 0 || height === 0) return {
+			status: "error",
+			message: "The selected file is not a valid supported image."
 		};
-	}), g(), t.on("activate", () => {
-		e.getAllWindows().length === 0 && g();
+		return {
+			status: "selected",
+			media: {
+				name,
+				kind: "image",
+				previewDataUrl: `data:${mimeType};base64,${imageBuffer.toString("base64")}`,
+				width,
+				height
+			}
+		};
 	});
-}).catch((e) => {
-	console.error("Failed to initialize the Electron application:", e), t.quit();
-}), t.on("window-all-closed", () => {
-	process.platform !== "darwin" && t.quit();
+	createWindow();
+	app.on("activate", () => {
+		if (BrowserWindow.getAllWindows().length === 0) createWindow();
+	});
+}).catch((error) => {
+	console.error("Failed to initialize the Electron application:", error);
+	app.quit();
+});
+app.on("window-all-closed", () => {
+	if (process.platform !== "darwin") app.quit();
 });
 export {};
