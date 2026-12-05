@@ -1,8 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { NativeMediaSelection } from '../src/types.js'
+import type {
+  ImageExportFormat,
+  ImageSaveRequest,
+  NativeMediaSelection,
+} from '../src/types.js'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const preloadPath = join(currentDirectory, 'preload.mjs')
@@ -141,6 +145,62 @@ app.whenReady()
         }
       },
     )
+
+    ipcMain.handle('dialog:save-image', async (event, request: ImageSaveRequest) => {
+      const window = getTrustedWindow(event)
+      const extensions: Record<ImageExportFormat, string> = {
+        png: 'png',
+        jpeg: 'jpg',
+        webp: 'webp',
+      }
+      if (
+        !request ||
+        typeof request.format !== 'string' ||
+        !Object.hasOwn(extensions, request.format) ||
+        typeof request.suggestedName !== 'string' ||
+        !(request.data instanceof Uint8Array) ||
+        request.data.byteLength === 0 ||
+        request.data.byteLength > 512 * 1024 * 1024
+      ) {
+        throw new Error('The image export data or format is invalid.')
+      }
+
+      const extension = extensions[request.format]
+      const safeName = [...basename(request.suggestedName)]
+        .map((character) => {
+          const code = character.charCodeAt(0)
+          return /[<>:"/\\|?*]/.test(character) || code < 32 ? '_' : character
+        })
+        .join('')
+      const baseName = safeName.replace(/\.[^.]+$/, '') || 'image-blurred'
+      const result = await dialog.showSaveDialog(window, {
+        defaultPath: `${baseName}.${extension}`,
+        filters: [
+          {
+            name: request.format.toUpperCase(),
+            extensions: [extension],
+          },
+        ],
+      })
+      if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
+
+      try {
+        await writeFile(result.filePath, request.data, { flag: 'wx' })
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'EEXIST'
+        ) {
+          throw new Error(
+            'A file already exists at this destination. Choose a new filename; existing files are never overwritten.',
+            { cause: error },
+          )
+        }
+        throw error
+      }
+      return { status: 'saved' as const }
+    })
 
     createWindow()
 

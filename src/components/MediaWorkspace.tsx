@@ -18,6 +18,10 @@ interface MediaWorkspaceProps {
   onDropFile: (file: File) => void
   detections?: FaceDetectionResult[]
   showDetectionBoxes?: boolean
+  onFaceToggle?: (faceId: string) => void
+  processedSource?: string | null
+  comparison?: 'original' | 'processed'
+  onComparisonChange?: (view: 'original' | 'processed') => void
 }
 
 export function MediaWorkspace({
@@ -28,6 +32,10 @@ export function MediaWorkspace({
   onDropFile,
   detections = [],
   showDetectionBoxes = false,
+  onFaceToggle,
+  processedSource = null,
+  comparison = 'original',
+  onComparisonChange,
 }: MediaWorkspaceProps) {
   const [isDragging, setIsDragging] = useState(false)
   const [zoomState, setZoomState] = useState({
@@ -68,37 +76,57 @@ export function MediaWorkspace({
           {mode === 'image' ? 'IMAGE CANVAS' : 'VIDEO CANVAS'}
         </div>
         {mode === 'image' && media?.kind === 'image' ? (
-          <div className="zoom-controls" aria-label="Image zoom controls">
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Zoom out"
-              title="Zoom out"
-              disabled={zoom <= 0.25}
-              onClick={() => updateZoom(Math.max(0.25, zoom - 0.25))}
-            >
-              <Minus size={14} />
-            </button>
-            <span className="zoom-level">{Math.round(zoom * 100)}%</span>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Zoom in"
-              title="Zoom in"
-              disabled={zoom >= 4}
-              onClick={() => updateZoom(Math.min(4, zoom + 0.25))}
-            >
-              <Plus size={14} />
-            </button>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Fit to screen"
-              title="Fit to screen"
-              onClick={() => updateZoom(1)}
-            >
-              <Maximize2 size={14} />
-            </button>
+          <div className="canvas-toolbar-actions">
+            {processedSource && (
+              <div className="comparison-toggle" aria-label="Image comparison mode">
+                <button
+                  type="button"
+                  aria-pressed={comparison === 'original'}
+                  onClick={() => onComparisonChange?.('original')}
+                >
+                  Original
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={comparison === 'processed'}
+                  onClick={() => onComparisonChange?.('processed')}
+                >
+                  Processed
+                </button>
+              </div>
+            )}
+            <div className="zoom-controls" aria-label="Image zoom controls">
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Zoom out"
+                title="Zoom out"
+                disabled={zoom <= 0.25}
+                onClick={() => updateZoom(Math.max(0.25, zoom - 0.25))}
+              >
+                <Minus size={14} />
+              </button>
+              <span className="zoom-level">{Math.round(zoom * 100)}%</span>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Zoom in"
+                title="Zoom in"
+                disabled={zoom >= 4}
+                onClick={() => updateZoom(Math.min(4, zoom + 0.25))}
+              >
+                <Plus size={14} />
+              </button>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Fit to screen"
+                title="Fit to screen"
+                onClick={() => updateZoom(1)}
+              >
+                <Maximize2 size={14} />
+              </button>
+            </div>
           </div>
         ) : (
           <span className="canvas-hint">Preview</span>
@@ -113,22 +141,34 @@ export function MediaWorkspace({
                 className="image-preview-stage"
                 style={{ transform: `scale(${zoom})` }}
               >
-                <img src={media.source} alt={`Preview of ${media.name}`} />
+                <img
+                  src={
+                    comparison === 'processed' && processedSource
+                      ? processedSource
+                      : media.source
+                  }
+                  alt={`${comparison === 'processed' && processedSource ? 'Processed' : 'Original'} preview of ${media.name}`}
+                />
                 {showDetectionBoxes && detections.length > 0 && (
                   <div className="face-detection-overlay" aria-label="Detected faces">
-                    {detections.map((face) => (
-                      <div
+                    {detections.map((face, index) => (
+                      <button
                         key={face.id}
-                        className="face-detection-box"
+                        className={`face-detection-box${face.isSelected ? ' is-selected' : ' is-excluded'}`}
+                        type="button"
+                        aria-pressed={face.isSelected}
+                        aria-label={`Face ${index + 1}, ${Math.round(face.confidence * 100)}% confidence, ${face.isSelected ? 'selected for blurring' : 'excluded from blurring'}`}
+                        title={`Face ${index + 1} · ${face.isSelected ? 'Selected' : 'Excluded'}`}
                         style={{
                           left: `${face.x * 100}%`,
                           top: `${face.y * 100}%`,
                           width: `${face.width * 100}%`,
                           height: `${face.height * 100}%`,
                         }}
+                        onClick={() => onFaceToggle?.(face.id)}
                       >
-                        <span>{Math.round(face.confidence * 100)}%</span>
-                      </div>
+                        <span>Face {index + 1} · {Math.round(face.confidence * 100)}%</span>
+                      </button>
                     ))}
                   </div>
                 )}

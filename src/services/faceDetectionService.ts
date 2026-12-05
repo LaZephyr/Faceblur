@@ -52,6 +52,7 @@ export async function detectFaces(
         width: right - x,
         height: bottom - y,
         confidence: clamp(score),
+        isSelected: true,
       }
     })
   } finally {

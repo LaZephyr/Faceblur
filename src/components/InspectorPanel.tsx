@@ -1,13 +1,22 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import {
   ChevronDown,
+  Download,
   Info,
   LoaderCircle,
+  RotateCcw,
   ScanFace,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react'
+import type { BlurType } from '../services/blurService'
+import type { FaceDetectionResult, ImageExportFormat } from '../types'
 
-const blurTypes = ['Gaussian Blur', 'Pixelation', 'Solid Mask']
+const blurTypes: { value: BlurType; label: string }[] = [
+  { value: 'gaussian', label: 'Gaussian Blur' },
+  { value: 'pixelation', label: 'Pixelation' },
+  { value: 'solid-mask', label: 'Solid Mask' },
+]
 
 interface DetectionControls {
   status: 'idle' | 'loading' | 'complete' | 'error'
@@ -19,17 +28,38 @@ interface DetectionControls {
   onDetect: () => void
   onShowBoxesChange: (show: boolean) => void
   onConfidenceThresholdChange: (threshold: number) => void
+  faces: FaceDetectionResult[]
+  onFaceToggle: (faceId: string) => void
+  onSelectAll: () => void
+  onDeselectAll: () => void
+}
+
+interface BlurControls {
+  type: BlurType
+  intensity: number
+  padding: number
+  onTypeChange: (type: BlurType) => void
+  onIntensityChange: (value: number) => void
+  onPaddingChange: (value: number) => void
+  status: 'idle' | 'loading' | 'complete' | 'error'
+  error?: string
+  canProcess: boolean
+  canExport: boolean
+  exportFormat: ImageExportFormat
+  onExportFormatChange: (format: ImageExportFormat) => void
+  onProcess: () => void
+  onReset: () => void
+  onExport: () => void
 }
 
 export function InspectorPanel({
   detection,
+  blur,
 }: {
   detection?: DetectionControls
+  blur?: BlurControls
 }) {
   const [localShowBoxes, setLocalShowBoxes] = useState(true)
-  const [blurType, setBlurType] = useState(blurTypes[0])
-  const [intensity, setIntensity] = useState(55)
-  const [padding, setPadding] = useState(12)
   const showBoxes = detection?.showBoxes ?? localShowBoxes
   const detectionStatus =
     detection?.status === 'loading'
@@ -119,64 +149,186 @@ export function InspectorPanel({
         </div>
       </InspectorSection>
 
-      <InspectorSection title="Blur Settings" step="02">
+      {detection && (
+        <InspectorSection title="Detected Faces" step="02">
+          <div className="face-selection-toolbar">
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={detection.onSelectAll}
+              disabled={detection.faces.length === 0}
+            >
+              Select All
+            </button>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={detection.onDeselectAll}
+              disabled={detection.faces.length === 0}
+            >
+              Deselect All
+            </button>
+          </div>
+          <div className="face-selection-count" aria-live="polite">
+            Selected: {detection.faces.filter((face) => face.isSelected).length} / Total: {detection.faces.length}
+          </div>
+          {detection.faces.length > 0 ? (
+            <div className="face-list" aria-label="Detected face selection">
+              {detection.faces.map((face, index) => (
+                <label className="face-list-row" key={face.id}>
+                  <input
+                    type="checkbox"
+                    checked={face.isSelected}
+                    onChange={() => detection.onFaceToggle(face.id)}
+                    aria-label={`Select Face ${index + 1}`}
+                  />
+                  <span className="face-list-details">
+                    <span className="face-list-name">Face {index + 1}</span>
+                    <span className="face-list-confidence">
+                      {Math.round(face.confidence * 100)}% confidence
+                    </span>
+                  </span>
+                  <span
+                    className={`face-selection-status${face.isSelected ? ' is-selected' : ''}`}
+                  >
+                    {face.isSelected ? 'Selected' : 'Excluded'}
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="face-list-empty">
+              {detection.status === 'complete'
+                ? 'No faces were detected.'
+                : 'Run face detection to select faces.'}
+            </p>
+          )}
+        </InspectorSection>
+      )}
+
+      <InspectorSection title="Blur Settings" step={detection ? '03' : '02'}>
         <label className="field-label" htmlFor="blur-type">
           Blur Type
         </label>
         <div className="select-wrap">
           <select
             id="blur-type"
-            value={blurType}
-            onChange={(event) => setBlurType(event.target.value)}
+            value={blur?.type ?? 'gaussian'}
+            onChange={(event) => {
+              const selectedType = blurTypes.find(
+                ({ value }) => value === event.target.value,
+              )
+              if (selectedType) blur?.onTypeChange(selectedType.value)
+            }}
+            disabled={!blur}
           >
-            {blurTypes.map((type) => (
-              <option key={type}>{type}</option>
+            {blurTypes.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
             ))}
           </select>
           <ChevronDown size={15} />
         </div>
         <SliderRow
           label="Blur Intensity"
-          value={intensity}
+          value={blur?.intensity ?? 55}
           min={0}
           max={100}
-          onChange={setIntensity}
+          onChange={(value) => blur?.onIntensityChange(value)}
           unit="%"
+          disabled={!blur}
         />
         <SliderRow
           label="Blur Padding"
-          value={padding}
+          value={blur?.padding ?? 12}
           min={0}
           max={40}
-          onChange={setPadding}
+          onChange={(value) => blur?.onPaddingChange(value)}
           unit="px"
+          disabled={!blur}
         />
       </InspectorSection>
 
-      <InspectorSection title="Processing" step="03">
-        <div className="processing-topline">
-          <span>Progress</span>
-          <span className="progress-value">0%</span>
-        </div>
-        <div
-          className="progress-track"
-          role="progressbar"
-          aria-label="Processing progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={0}
+      <InspectorSection title="Processing" step={detection ? '04' : '03'}>
+        <button
+          className="button button-primary processing-button"
+          type="button"
+          onClick={blur?.onProcess}
+          disabled={!blur?.canProcess || blur.status === 'loading'}
         >
-          <span />
+          {blur?.status === 'loading' ? (
+            <LoaderCircle className="detection-spinner" size={15} />
+          ) : (
+            <Sparkles size={15} />
+          )}
+          {blur?.status === 'loading' ? 'Processing...' : 'Auto Blur'}
+        </button>
+        <div className="processing-actions">
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={blur?.onReset}
+            disabled={!blur || (blur.status === 'idle' && !blur.canExport)}
+          >
+            <RotateCcw size={14} />
+            Reset
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={blur?.onExport}
+            disabled={!blur?.canExport || blur.status === 'loading'}
+          >
+            <Download size={14} />
+            Export
+          </button>
+        </div>
+        <label className="field-label" htmlFor="export-format">Export Format</label>
+        <div className="select-wrap">
+          <select
+            id="export-format"
+            value={blur?.exportFormat ?? 'png'}
+            onChange={(event) => {
+              const format = (['png', 'jpeg', 'webp'] as const).find(
+                (value) => value === event.target.value,
+              )
+              if (format) blur?.onExportFormatChange(format)
+            }}
+            disabled={!blur}
+          >
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
+            <option value="webp">WebP</option>
+          </select>
+          <ChevronDown size={15} />
         </div>
         <div className="processing-status">
-          <span className="status-dot status-dot-muted" />
-          <span>Processing is not available yet.</span>
+          <span
+            className={`status-dot${blur?.status === 'complete' ? '' : ' status-dot-muted'}`}
+          />
+          <span>
+            {blur?.status === 'loading'
+              ? 'Applying face privacy effect...'
+              : blur?.status === 'complete'
+                ? detection?.count === 0
+                  ? 'Complete; no faces were detected.'
+                  : 'Processed image is ready.'
+                : blur?.status === 'error'
+                  ? 'Processing or export failed.'
+                  : detection?.status === 'complete'
+                    ? 'Ready to process the detected faces.'
+                    : 'Complete face detection before processing.'}
+          </span>
         </div>
+        {blur?.error && <p className="detection-error" role="alert">{blur.error}</p>}
       </InspectorSection>
 
       <div className="inspector-note">
         <Info size={14} />
-        <span>Controls are a preview and do not process media yet.</span>
+        <span>
+          {blur
+            ? 'Images are processed locally. The original file is never modified.'
+            : 'Video processing is not available yet.'}
+        </span>
       </div>
     </aside>
   )
@@ -235,6 +387,7 @@ function SliderRow({
   unit,
   step = 1,
   onChange,
+  disabled = false,
 }: {
   label: string
   value: number
@@ -243,6 +396,7 @@ function SliderRow({
   unit: string
   step?: number
   onChange: (value: number) => void
+  disabled?: boolean
 }) {
   return (
     <div className="slider-control">
@@ -252,6 +406,7 @@ function SliderRow({
       </div>
       <input
         type="range"
+        disabled={disabled}
         min={min}
         max={max}
         step={step}
